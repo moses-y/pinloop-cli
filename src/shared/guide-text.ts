@@ -1824,7 +1824,15 @@ printed are for the person: how many started and the address of the web app,
 where they watch each form fill and review it, then any job that was skipped and
 why. Pass them on as printed. When the applications run out, or the account has
 no plan, the command fails with the web app's own words about it and the address
-to open. "pinloop applications" says where each one stands later. --json prints
+to open.
+
+A job the person already applied to through another posting of it is skipped, and
+the answer says when they applied. Tell the person, and ask whether they want to
+apply again. Only after they say yes, give that posting's id with --again, which
+applies again and counts as one more application. Never add --again before the
+person has answered.
+
+"pinloop applications" says where each one stands later. --json prints
 one JSON object holding the applications started and the lines.`,
 
   applications: `Shows where this account's applications stand, the one something last happened

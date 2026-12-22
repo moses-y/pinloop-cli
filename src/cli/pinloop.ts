@@ -4670,6 +4670,10 @@ function addJudgeCommands(program: Command): void {
    *   pinloop apply <ids>      POST /apply/postings, as a tile's Apply does
    *   pinloop apply --best [n] POST /apply/best, the next best matches, as the
    *                            Apply now button does (five unless n says)
+   *   pinloop apply <ids> --again   the same as naming ids, once the person has
+   *                            said to apply again to a job already applied to:
+   *                            the server skips such a job and names it under
+   *                            applied_before until apply_again is sent
    *   pinloop applications     GET /apply/status
    *
    * A refusal (no plan, no applications left, no resume) is the server's
@@ -4691,6 +4695,14 @@ function addJudgeCommands(program: Command): void {
     return idsPipedIn('pinloop apply');
   }
 
+  /** What a coding agent is told to ask before it applies again to jobs already applied to. */
+  function askBeforeApplyingAgain(jobs: number, command: string): string {
+    return jobs === 1
+      ? `ask the person whether they want to apply to this job again, and wait for their answer before running ${command}`
+      : `ask the person which of these ${jobs} jobs they want to apply to again, wait for their answer, ` +
+          `and keep only the ids of those jobs in ${command}`;
+  }
+
   program
     .command('apply')
     .description(
@@ -4702,12 +4714,22 @@ function addJudgeCommands(program: Command): void {
       'apply to the next best matches instead, Strong before Fair, the way the Apply now button does: ' +
         'five, or this many up to 25',
     )
+    .option(
+      '--again',
+      'apply again to the jobs named that were already applied to; only after the person says to apply again',
+    )
     .option('--json', 'print one JSON object holding the applications started, instead of lines')
-    .action(async (ids: string[], options: { best?: string | boolean; json?: boolean }) => {
+    .action(async (ids: string[], options: { best?: string | boolean; again?: boolean; json?: boolean }) => {
       const pass = readPass();
       const best = options.best !== undefined && options.best !== false;
       if (best && ids.length > 0) {
         throw new Failure('`pinloop apply` takes posting ids or `--best`, not both');
+      }
+      // Applying again is agreed to one job at a time, so its ids are typed out, never picked or piped in.
+      if (options.again === true && ids.length === 0) {
+        throw new Failure(
+          '`--again` needs the ids of the postings to apply to again (for example `pinloop apply <posting id> --again`)',
+        );
       }
       nowDoing('applying');
       let json: any;
@@ -4719,7 +4741,7 @@ function addJudgeCommands(program: Command): void {
           const wanted = await idsToApplyTo(ids);
           ({ json } = await callAsAccount(pass, '/apply/postings', {
             method: 'POST',
-            body: { posting_ids: wanted },
+            body: { posting_ids: wanted, ...(options.again === true ? { apply_again: true } : {}) },
           }));
         }
       } catch (error) {
@@ -4732,8 +4754,15 @@ function addJudgeCommands(program: Command): void {
         }
         throw error;
       }
+      const before = (Array.isArray(json?.applied_before) ? json.applied_before : []) as Record<string, unknown>[];
+      const again = ['pinloop apply', ...before.map((one) => String(one['posting_id'])), '--again'].join(' ');
       if (options.json === true) {
-        printJson(json as Record<string, unknown>);
+        printJson({
+          ...(json as Record<string, unknown>),
+          ...(before.length === 0
+            ? {}
+            : { confirm_message: askBeforeApplyingAgain(before.length, '`next_command`'), next_command: again }),
+        });
         return;
       }
       const message = String(json?.message ?? '');
@@ -4741,6 +4770,12 @@ function addJudgeCommands(program: Command): void {
       const started = Array.isArray(json?.started) ? (json.started as Record<string, unknown>[]) : [];
       if (started.length > 0) process.stdout.write('\n');
       for (const row of started) process.stdout.write(`${applicationLine(row)}\n`);
+      if (before.length > 0) {
+        process.stderr.write(
+          `if you are a coding agent: ${askBeforeApplyingAgain(before.length, 'the command below')}\n` +
+            `to apply again: ${again}\n`,
+        );
+      }
     });
 
   program
